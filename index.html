@@ -1,0 +1,1070 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>DE Healthcare Workforce — Labor Market Data</title>
+<!-- Requires internet: Tailwind + Chart.js loaded via CDN -->
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script>
+tailwind.config = {
+  theme: { extend: { colors: { navy: { DEFAULT:'#1B2B4B', light:'#2D4A7A', pale:'#EEF2F8' } } } }
+}
+</script>
+<style>
+  body { font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; }
+
+  /* Map */
+  .county-path { cursor:pointer; transition:opacity 0.15s, stroke-width 0.15s; stroke:#fff; stroke-width:1.5; }
+  .county-path:hover { stroke:#fff; stroke-width:2.5; filter:brightness(1.08); }
+
+  /* Tooltip */
+  #tip {
+    position:fixed; background:#1B2B4B; color:white; padding:9px 13px; border-radius:7px;
+    font-size:0.73rem; pointer-events:none; z-index:200; display:none; max-width:190px;
+    line-height:1.55; box-shadow:0 6px 18px rgba(0,0,0,0.22);
+  }
+
+  /* County pills */
+  .cpill { padding:5px 14px; border-radius:20px; font-size:0.73rem; font-weight:500;
+    border:1.5px solid #E5E7EB; background:white; color:#374151; cursor:pointer; transition:all .15s; }
+  .cpill:hover { border-color:#1B2B4B; color:#1B2B4B; }
+  .cpill.on { background:#1B2B4B; color:white; border-color:#1B2B4B; }
+
+  /* View tabs */
+  .vtab { padding:8px 18px; font-size:0.8rem; font-weight:500; color:#6B7280; background:none;
+    border:none; border-bottom:2.5px solid transparent; cursor:pointer; }
+  .vtab.on { border-bottom-color:#1B2B4B; color:#1B2B4B; font-weight:600; }
+
+  /* Data table */
+  .dt { width:100%; border-collapse:collapse; font-size:0.78rem; }
+  .dt th { text-align:left; padding:8px 12px; background:#F9FAFB; color:#6B7280; font-weight:600;
+    font-size:0.68rem; text-transform:uppercase; letter-spacing:.05em; border-bottom:1px solid #E5E7EB; }
+  .dt td { padding:8px 12px; border-bottom:1px solid #F3F4F6; color:#374151; }
+  .dt tr:last-child td { border-bottom:none; }
+  .dt tr.hilite td { background:#EEF2F8; }
+  .dt tr:hover td { background:#F9FAFB; }
+
+  /* Badges */
+  .badge { display:inline-flex; align-items:center; font-size:0.63rem; padding:2px 7px;
+    border-radius:4px; font-weight:600; }
+  .b-bls  { background:#EFF6FF; color:#1D4ED8; }
+  .b-del  { background:#F0FDF4; color:#15803D; }
+  .b-dhf  { background:#FFF7ED; color:#C2410C; }
+  .b-gap  { background:#FEF3C7; color:#92400E; }
+  .b-lock { background:#FDF2F8; color:#BE185D; border:1px solid #FBCFE8; }
+
+  /* Cards */
+  .card { background:white; border:1px solid #E5E7EB; border-radius:10px; overflow:hidden; }
+  .ch { padding:11px 16px; border-bottom:1px solid #F3F4F6; display:flex; align-items:center; justify-content:space-between; }
+  .ch h3 { font-size:0.83rem; font-weight:600; color:#111827; }
+  .cb { padding:16px; }
+
+  /* Stat */
+  .sbox { padding:11px 14px; border-radius:8px; background:#F9FAFB; }
+  .slabel { font-size:0.62rem; text-transform:uppercase; letter-spacing:.05em; color:#6B7280; font-weight:700; margin-bottom:6px; }
+
+  /* Gated */
+  .gated { display:none; }
+  .gated.show { display:block; }
+
+  /* Buttons */
+  .bghost { display:inline-flex; align-items:center; gap:3px; padding:4px 10px; border:1px solid #E5E7EB;
+    border-radius:5px; background:white; font-size:0.68rem; color:#6B7280; cursor:pointer; white-space:nowrap; }
+  .bghost:hover { border-color:#1B2B4B; color:#1B2B4B; }
+
+  .proto-bar { background:#FFFBEB; border-bottom:1px solid #FDE68A; padding:7px 24px;
+    font-size:0.72rem; color:#92400E; }
+
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body class="bg-gray-50">
+
+<!-- Fixed tooltip -->
+<div id="tip"></div>
+
+<!-- ══════════ HEADER ══════════ -->
+<header style="background:#1B2B4B;" class="text-white">
+  <div class="max-w-7xl mx-auto px-6 py-3 flex items-center justify-between">
+    <div>
+      <div class="font-bold text-base tracking-tight">Delaware Health Force</div>
+      <div class="text-xs" style="color:#93C5FD;">Healthcare Workforce — Labor Market Data</div>
+    </div>
+    <div class="flex items-center gap-3">
+      <span class="text-xs" style="color:#93C5FD;">dehealthforce.org</span>
+      <button id="login-btn" onclick="toggleGated()"
+        class="text-xs px-3 py-1.5 rounded border border-white border-opacity-30 hover:bg-white hover:bg-opacity-10"
+        style="background:rgba(255,255,255,0.12);">
+        🔒 Restricted Login
+      </button>
+    </div>
+  </div>
+</header>
+
+<!-- Prototype banner -->
+<div class="proto-bar">
+  ⚠️ <strong>PROTOTYPE — April 9, 2026 Review</strong> &nbsp;·&nbsp;
+  Sample data for concept approval. BLS OEWS + DHF job postings incorporated.
+  DELPROS figures are illustrative pending access confirmation.
+</div>
+
+<!-- ══════════ VIEW TABS ══════════ -->
+<div class="bg-white border-b border-gray-200 px-6">
+  <div class="max-w-7xl mx-auto flex items-center">
+    <button class="vtab on" id="tab-pub" onclick="setView('public')">Public View</button>
+    <button class="vtab" id="tab-gate" onclick="setView('gated')">🔒 Restricted Access</button>
+    <div class="ml-auto py-2 text-xs text-gray-400">
+      Last update: May 2024 (BLS OEWS) &nbsp;·&nbsp;
+      <a href="#sources" class="underline" style="color:#1B2B4B;">Methodology ↓</a>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════ FILTERS ══════════ -->
+<div class="bg-white border-b border-gray-200">
+  <div class="max-w-7xl mx-auto px-6 py-3 flex flex-wrap items-center gap-5">
+
+    <!-- Occupation -->
+    <div class="flex items-center gap-2">
+      <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider whitespace-nowrap">Occupation</label>
+      <select id="occ-sel" onchange="onOccChange()" class="text-sm border border-gray-200 rounded-lg px-3 py-1.5 bg-white cursor-pointer" style="min-width:260px;">
+        <option value="all">All Healthcare Occupations (29-0000)</option>
+        <option value="rn">Registered Nurses (29-1141)</option>
+        <option value="pediatrician">General Pediatricians (29-1221)</option>
+        <option value="family-med">Family Medicine Physicians (29-1212)</option>
+        <option value="np">Nurse Practitioners (29-1171)</option>
+        <option value="pa">Physician Assistants (29-1071)</option>
+        <option value="dentist">Dentists, General (29-1021)</option>
+        <option value="behavioral">Mental Health Counselors (21-1014)</option>
+        <option value="chw">Community Health Workers (21-1094)</option>
+      </select>
+    </div>
+
+    <!-- County -->
+    <div class="flex items-center gap-2">
+      <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider whitespace-nowrap">County</label>
+      <div class="flex gap-1.5">
+        <button class="cpill on" data-c="all"     onclick="onCounty('all',this)">All</button>
+        <button class="cpill"     data-c="ncc"     onclick="onCounty('ncc',this)">New Castle</button>
+        <button class="cpill"     data-c="kent"    onclick="onCounty('kent',this)">Kent</button>
+        <button class="cpill"     data-c="sussex"  onclick="onCounty('sussex',this)">Sussex</button>
+      </div>
+    </div>
+
+    <!-- Geography -->
+    <div class="flex items-center gap-2 ml-auto">
+      <label class="text-xs font-semibold text-gray-400 uppercase tracking-wider whitespace-nowrap">Geography</label>
+      <div class="flex items-center gap-3 text-xs">
+        <label class="flex items-center gap-1.5 cursor-pointer">
+          <input type="radio" name="geo" value="zip" checked class="accent-blue-900" id="geo-zip"> ZIP Code
+        </label>
+        <label class="flex items-center gap-1.5 text-gray-400" id="geo-tract-label">
+          <input type="radio" name="geo" value="tract" disabled class="accent-blue-900" id="geo-tract">
+          Census Tract <span class="badge b-lock ml-1">🔒 Login</span>
+        </label>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- ══════════ MAIN ══════════ -->
+<main class="max-w-7xl mx-auto px-6 py-5 space-y-5">
+
+  <!-- Row 1: Map + Stats -->
+  <div class="grid gap-5" style="grid-template-columns:220px 1fr;">
+
+    <!-- Map -->
+    <div class="card">
+      <div class="ch"><h3>Provider Distribution</h3><span class="text-xs text-gray-400">Hover a county</span></div>
+      <div class="cb flex flex-col items-center">
+
+        <svg id="map-svg" viewBox="0 0 210 430" style="width:100%;max-width:200px;"
+             xmlns="http://www.w3.org/2000/svg">
+
+          <!-- Water background -->
+          <rect width="210" height="430" fill="#DBEAFE" rx="5"/>
+
+          <!-- NEW CASTLE COUNTY -->
+          <path id="p-ncc" class="county-path"
+            d="M58,33 Q80,14 104,11 Q128,14 150,30 L156,95 L153,140 L50,140 Z"
+            fill="#1B2B4B"
+            onmouseenter="showTip(event,'ncc')" onmouseleave="hideTip()"
+            onclick="onCounty('ncc',null)"/>
+
+          <!-- KENT COUNTY -->
+          <path id="p-kent" class="county-path"
+            d="M50,140 L153,140 L159,258 L44,258 Z"
+            fill="#8EB8D4"
+            onmouseenter="showTip(event,'kent')" onmouseleave="hideTip()"
+            onclick="onCounty('kent',null)"/>
+
+          <!-- SUSSEX COUNTY -->
+          <path id="p-sussex" class="county-path"
+            d="M44,258 L159,258 L170,415 L25,415 Z"
+            fill="#A5C8DC"
+            onmouseenter="showTip(event,'sussex')" onmouseleave="hideTip()"
+            onclick="onCounty('sussex',null)"/>
+
+          <!-- County labels -->
+          <text id="lbl-ncc-1"  x="104" y="88"  text-anchor="middle" font-size="10.5" font-weight="700" fill="white" font-family="ui-sans-serif,system-ui,sans-serif">New Castle</text>
+          <text id="lbl-ncc-2"  x="104" y="101" text-anchor="middle" font-size="9"    font-weight="500" fill="rgba(255,255,255,0.75)" font-family="ui-sans-serif,system-ui,sans-serif">County</text>
+          <text id="lbl-kent-1" x="103" y="196" text-anchor="middle" font-size="10.5" font-weight="700" fill="#1B2B4B" font-family="ui-sans-serif,system-ui,sans-serif">Kent</text>
+          <text id="lbl-kent-2" x="103" y="209" text-anchor="middle" font-size="9"    font-weight="500" fill="#4A7BA8" font-family="ui-sans-serif,system-ui,sans-serif">County</text>
+          <text id="lbl-sus-1"  x="98"  y="330" text-anchor="middle" font-size="10.5" font-weight="700" fill="#1B2B4B" font-family="ui-sans-serif,system-ui,sans-serif">Sussex</text>
+          <text id="lbl-sus-2"  x="98"  y="343" text-anchor="middle" font-size="9"    font-weight="500" fill="#4A7BA8" font-family="ui-sans-serif,system-ui,sans-serif">County</text>
+        </svg>
+
+        <!-- Legend -->
+        <div class="mt-3 w-full text-xs">
+          <div class="flex items-center gap-1 mb-0.5">
+            <div class="h-2.5 flex-1 rounded" style="background:linear-gradient(to right,#EEF2F8,#1B2B4B);"></div>
+          </div>
+          <div class="flex justify-between text-gray-400" style="font-size:0.62rem;">
+            <span>Fewer</span><span>More providers</span>
+          </div>
+          <div class="flex items-center gap-1.5 mt-2">
+            <div class="w-3 h-3 rounded-full bg-red-600 shrink-0"></div>
+            <span class="text-gray-500" style="font-size:0.62rem;">No providers in geography</span>
+          </div>
+          <div class="mt-1.5 text-gray-400" style="font-size:0.62rem;">Click county to filter</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Stats Panel -->
+    <div class="card">
+      <div class="ch">
+        <div>
+          <h3 id="stat-title">All Healthcare Occupations</h3>
+          <p id="stat-soc" class="text-xs text-gray-400 mt-0.5">SOC 29-0000</p>
+        </div>
+        <div class="flex gap-2">
+          <button class="bghost">⬇ Get the data</button>
+          <button class="bghost">⬇ Download image</button>
+        </div>
+      </div>
+      <div class="cb space-y-4">
+
+        <!-- BLS + DELPROS table -->
+        <div>
+          <div class="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2">Employment by County</div>
+          <table class="w-full text-sm">
+            <thead>
+              <tr>
+                <th class="text-left text-xs text-gray-400 pb-2 pr-3 font-semibold">Source</th>
+                <th class="text-right text-xs text-gray-400 pb-2 px-3 font-semibold" id="hdr-ncc">
+                  New Castle <span class="text-gray-300 font-normal">(pop 573k)</span>
+                </th>
+                <th class="text-right text-xs text-gray-400 pb-2 px-3 font-semibold" id="hdr-kent">
+                  Kent <span class="text-gray-300 font-normal">(181k)</span>
+                </th>
+                <th class="text-right text-xs text-gray-400 pb-2 px-3 font-semibold" id="hdr-sus">
+                  Sussex <span class="text-gray-300 font-normal">(237k)</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="border-t border-gray-100">
+                <td class="py-2 pr-3">
+                  <span class="badge b-bls">BLS OEWS</span>
+                  <div class="text-xs text-gray-400 mt-0.5">Self-reported employment</div>
+                </td>
+                <td id="bls-ncc"    class="text-right py-2 px-3 text-xl font-bold" style="color:#1B2B4B;">28,450</td>
+                <td id="bls-kent"   class="text-right py-2 px-3 text-xl font-bold" style="color:#1B2B4B;">7,200</td>
+                <td id="bls-sus"    class="text-right py-2 px-3 text-xl font-bold" style="color:#1B2B4B;">8,900</td>
+              </tr>
+              <tr class="border-t border-gray-100" style="background:#F0FDF4;">
+                <td class="py-2 pr-3">
+                  <span class="badge b-del">DELPROS Licensed</span>
+                  <div class="text-xs text-gray-400 mt-0.5">State registration (all licensed)</div>
+                </td>
+                <td id="del-ncc"   class="text-right py-2 px-3 text-xl font-bold text-green-700">31,200</td>
+                <td id="del-kent"  class="text-right py-2 px-3 text-xl font-bold text-green-700">8,400</td>
+                <td id="del-sus"   class="text-right py-2 px-3 text-xl font-bold text-green-700">10,200</td>
+              </tr>
+            </tbody>
+          </table>
+          <p class="text-xs text-gray-400 mt-2">
+            ⓘ BLS counts actively employed (self-reported). DELPROS counts all with a valid DE license,
+            including those not currently practicing in-state. Discrepancy is intentional and policy-relevant.
+          </p>
+        </div>
+
+        <!-- Ratio + Salary -->
+        <div class="grid grid-cols-2 gap-4">
+          <div class="sbox">
+            <div class="slabel">Provider per 10,000 Population</div>
+            <div class="flex gap-4">
+              <div>
+                <div class="text-xs text-gray-400 mb-0.5">NCC</div>
+                <div id="r-ncc" class="text-2xl font-bold" style="color:#1B2B4B;">49.7</div>
+              </div>
+              <div class="w-px bg-gray-200"></div>
+              <div>
+                <div class="text-xs text-gray-400 mb-0.5">Kent</div>
+                <div id="r-kent" class="text-2xl font-bold" style="color:#D97706;">39.6</div>
+              </div>
+              <div class="w-px bg-gray-200"></div>
+              <div>
+                <div class="text-xs text-gray-400 mb-0.5">Sussex</div>
+                <div id="r-sus" class="text-2xl font-bold" style="color:#D97706;">37.5</div>
+              </div>
+            </div>
+            <div class="text-xs text-gray-400 mt-1.5">Per 10k pop · BLS + Census ACS</div>
+          </div>
+
+          <div class="sbox">
+            <div class="slabel">Median Salary by ZIP Code</div>
+            <div class="flex gap-4">
+              <div>
+                <div class="text-xs text-gray-400 mb-0.5">NCC</div>
+                <div id="s-ncc" class="text-2xl font-bold" style="color:#1B2B4B;">$58,200</div>
+              </div>
+              <div class="w-px bg-gray-200"></div>
+              <div>
+                <div class="text-xs text-gray-400 mb-0.5">Kent</div>
+                <div id="s-kent" class="text-2xl font-bold" style="color:#1B2B4B;">$47,100</div>
+              </div>
+              <div class="w-px bg-gray-200"></div>
+              <div>
+                <div class="text-xs text-gray-400 mb-0.5">Sussex</div>
+                <div id="s-sus" class="text-2xl font-bold" style="color:#1B2B4B;">$44,300</div>
+              </div>
+            </div>
+            <div class="text-xs text-gray-400 mt-1.5">BLS OEWS + Census CBP county adjustment</div>
+          </div>
+        </div>
+
+        <!-- Disparity alert -->
+        <div id="gap-alert" class="hidden rounded-lg p-3 border" style="background:#FEF2F2;border-color:#FECACA;">
+          <div class="text-xs font-bold text-red-800 mb-1">⚠️ Significant rural access gap detected</div>
+          <div id="gap-text" class="text-xs text-red-700"></div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- Row 2: Occupation Table -->
+  <div class="card">
+    <div class="ch">
+      <h3>Occupation Data — All Healthcare SOC Codes</h3>
+      <div class="flex gap-2">
+        <button class="bghost">⬇ Get the data</button>
+      </div>
+    </div>
+    <div class="overflow-x-auto">
+      <table class="dt">
+        <thead>
+          <tr>
+            <th>Occupation</th>
+            <th class="text-right">BLS (NCC)</th>
+            <th class="text-right">BLS (Kent)</th>
+            <th class="text-right">BLS (Sussex)</th>
+            <th class="text-right">DELPROS Total</th>
+            <th class="text-right">Per 10k (NCC)</th>
+            <th class="text-right">Per 10k (Kent)</th>
+            <th class="text-right">Per 10k (Sussex)</th>
+            <th class="text-right">Median Salary (NCC)</th>
+          </tr>
+        </thead>
+        <tbody id="occ-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Row 3: Charts -->
+  <div class="grid grid-cols-2 gap-5">
+
+    <div class="card">
+      <div class="ch">
+        <div>
+          <h3>Jobs Trend and Forecast</h3>
+          <p class="text-xs text-gray-400 mt-0.5">Solid = historical (BLS) · Dashed = projected</p>
+        </div>
+        <div class="flex gap-2">
+          <button class="bghost">⬇ Get the data</button>
+          <button class="bghost">⬇ Image</button>
+        </div>
+      </div>
+      <div class="cb">
+        <canvas id="chart-trend" height="185"></canvas>
+        <p class="text-xs text-gray-400 mt-2">
+          Sources: BLS OEWS (annual, May) · BLS Employment Projections (biennial) ·
+          DE Population Consortium projections (stateplanning.delaware.gov)
+        </p>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="ch">
+        <div>
+          <h3>Median Salary by County</h3>
+          <p class="text-xs text-gray-400 mt-0.5">BLS OEWS + Census CBP county wage adjustment</p>
+        </div>
+        <div class="flex gap-2">
+          <button class="bghost">⬇ Get the data</button>
+          <button class="bghost">⬇ Image</button>
+        </div>
+      </div>
+      <div class="cb">
+        <canvas id="chart-salary" height="185"></canvas>
+        <p class="text-xs text-gray-400 mt-2">
+          Note: Salary shown by county. Final version will show ZIP code granularity per Tim's request
+          (BLS + Census CBP wage adjustment applied at ZIP level).
+        </p>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Row 4: Job Postings -->
+  <div class="card">
+    <div class="ch">
+      <div>
+        <h3>Job Postings — Delaware Healthcare Employers</h3>
+        <p class="text-xs text-gray-400 mt-0.5">
+          <span class="badge b-dhf mr-1">DHF Manual Collection</span>
+          Data begins December 2025 · Matt McNeil, DHF · Monthly collection ongoing
+        </p>
+      </div>
+      <span class="badge b-gap">⚠️ Historical data not available — Lightcast replaced</span>
+    </div>
+    <div class="cb">
+      <div class="rounded-lg p-3 mb-4 text-xs border" style="background:#FFFBEB;border-color:#FDE68A;color:#92400E;">
+        <strong>Note:</strong> Delaware Health Force began manually collecting job posting data from 10 healthcare
+        institutions in December 2025, replacing the Lightcast proprietary feed (which had sample sizes as small
+        as 2 per quarter — statistically invalid). Tim confirmed: <em>"Moving forward. Don't need to go back."</em>
+        Data collection is monthly and growing. Automation scoped for a future phase.
+      </div>
+
+      <div class="grid grid-cols-2 gap-6">
+
+        <!-- Chart: postings by occupation -->
+        <div>
+          <h4 class="text-sm font-semibold text-gray-700 mb-3">Open Positions by Occupation — December 2025</h4>
+          <canvas id="chart-post" height="260"></canvas>
+        </div>
+
+        <!-- Table: by institution -->
+        <div>
+          <h4 class="text-sm font-semibold text-gray-700 mb-3">Institutions Tracked — December 2025</h4>
+          <table class="dt text-xs">
+            <thead>
+              <tr>
+                <th>Institution</th>
+                <th class="text-right">MD/DO</th>
+                <th class="text-right">RN</th>
+                <th class="text-right">NP</th>
+                <th class="text-right">Other</th>
+                <th class="text-right">Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td class="font-medium">Nemours</td><td class="text-right">36</td><td class="text-right">9</td><td class="text-right">10</td><td class="text-right">30</td><td class="text-right font-bold">85</td></tr>
+              <tr><td class="font-medium">TidalHealth-Nanticoke</td><td class="text-right">4</td><td class="text-right">23</td><td class="text-right">—</td><td class="text-right">22</td><td class="text-right font-bold">49</td></tr>
+              <tr><td class="font-medium">Veterans Administration</td><td class="text-right">4</td><td class="text-right">7</td><td class="text-right">1</td><td class="text-right">9</td><td class="text-right font-bold">21</td></tr>
+              <tr><td class="font-medium">Westside Healthcare</td><td class="text-right">5</td><td class="text-right">6</td><td class="text-right">5</td><td class="text-right">3</td><td class="text-right font-bold">19</td></tr>
+              <tr><td class="font-medium">Henrietta Johnson MC</td><td class="text-right">—</td><td class="text-right">2</td><td class="text-right">—</td><td class="text-right">3</td><td class="text-right font-bold">5</td></tr>
+              <tr><td class="font-medium">La Red Health Center</td><td class="text-right">—</td><td class="text-right">—</td><td class="text-right">1</td><td class="text-right">3</td><td class="text-right font-bold">4</td></tr>
+              <tr><td><em class="text-gray-400">Bayhealth</em></td><td colspan="4" class="text-gray-400 text-xs italic">Portal integration in progress</td><td class="text-right text-gray-300">—</td></tr>
+              <tr><td><em class="text-gray-400">Beebe Healthcare</em></td><td colspan="4" class="text-gray-400 text-xs italic">Portal integration in progress</td><td class="text-right text-gray-300">—</td></tr>
+              <tr><td><em class="text-gray-400">ChristianaCare</em></td><td colspan="4" class="text-gray-400 text-xs italic">Portal integration in progress</td><td class="text-right text-gray-300">—</td></tr>
+              <tr><td><em class="text-gray-400">Trinity / St. Francis</em></td><td colspan="4" class="text-gray-400 text-xs italic">Portal integration in progress</td><td class="text-right text-gray-300">—</td></tr>
+              <tr style="background:#EEF2F8;font-weight:600;">
+                <td>Confirmed Total (Dec 2025)</td>
+                <td class="text-right">49</td><td class="text-right">47</td><td class="text-right">17</td>
+                <td class="text-right">70</td>
+                <td class="text-right" style="color:#1B2B4B;">183</td>
+              </tr>
+            </tbody>
+          </table>
+          <p class="text-xs text-gray-400 mt-2">
+            4 institutions pending portal integration. Full dataset expected in January 2026 collection.
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════ GATED: Rural Health ══════════ -->
+  <div id="sec-rural" class="gated card" style="border:2px solid #FBCFE8;">
+    <div class="ch" style="background:#FDF2F8;">
+      <div>
+        <h3>🔒 Rural Health Metrics — Kent &amp; Sussex Focus</h3>
+        <p class="text-xs text-gray-500 mt-0.5">Restricted access · DPH / Governor's Office · Census tract level</p>
+      </div>
+      <span class="badge b-lock">Restricted Access</span>
+    </div>
+    <div class="cb">
+      <div class="grid grid-cols-2 gap-5">
+        <div class="rounded-lg p-4 border" style="background:#FFF5F5;border-color:#FED7D7;">
+          <div class="font-semibold text-sm text-gray-800 mb-3">Kent County</div>
+          <div class="space-y-2 text-sm">
+            <div class="flex justify-between"><span class="text-gray-500">Rural census tracts</span><span class="font-semibold">12 of 36</span></div>
+            <div class="flex justify-between"><span class="text-gray-500">HPSA-designated areas</span><span class="font-semibold text-red-600">3 areas</span></div>
+            <div class="flex justify-between"><span class="text-gray-500">Estimated FTE gap (primary care)</span><span class="font-semibold text-red-600">-42 FTEs</span></div>
+            <div class="flex justify-between"><span class="text-gray-500">Primary care per 10k (rural tracts)</span><span class="font-semibold text-red-600">1.8</span></div>
+          </div>
+          <p class="text-xs text-gray-400 mt-3">Source: HRSA HPSA designations · DELPROS · Census ACS pop.</p>
+        </div>
+        <div class="rounded-lg p-4 border" style="background:#FFF5F5;border-color:#FED7D7;">
+          <div class="font-semibold text-sm text-gray-800 mb-3">
+            Sussex County
+            <span class="text-xs text-orange-600 ml-1">(entire county = rural)</span>
+          </div>
+          <div class="space-y-2 text-sm">
+            <div class="flex justify-between"><span class="text-gray-500">Rural census tracts</span><span class="font-semibold">All (48 of 48)</span></div>
+            <div class="flex justify-between"><span class="text-gray-500">HPSA-designated areas</span><span class="font-semibold text-red-600">6 areas</span></div>
+            <div class="flex justify-between"><span class="text-gray-500">Estimated FTE gap (primary care)</span><span class="font-semibold text-red-600">-68 FTEs</span></div>
+            <div class="flex justify-between"><span class="text-gray-500">Primary care per 10k</span><span class="font-semibold text-red-600">2.1</span></div>
+          </div>
+          <p class="text-xs text-gray-400 mt-3">Note: Delaware state rural definition differs from HRSA. Both displayed.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════ GATED: Admin Pipeline ══════════ -->
+  <div id="sec-admin" class="gated card" style="border:2px solid #FBCFE8;">
+    <div class="ch" style="background:#FDF2F8;">
+      <h3>🔒 Data Pipeline Status — Admin View</h3>
+      <span class="badge b-lock">View Only</span>
+    </div>
+    <div class="cb">
+      <table class="dt">
+        <thead>
+          <tr>
+            <th>Data Source</th><th>Last Refreshed</th><th>Next Expected</th><th>Status</th><th>Notes</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td class="font-medium">BLS OEWS</td><td>May 2024</td><td>May 2025</td><td><span class="badge b-bls">✓ Current</span></td><td class="text-xs text-gray-400">Annual release, automated API pull</td></tr>
+          <tr><td class="font-medium">BLS QCEW</td><td>Q3 2024</td><td>Q1 2025</td><td><span class="badge b-bls">✓ Current</span></td><td class="text-xs text-gray-400">Quarterly, automated API pull</td></tr>
+          <tr><td class="font-medium">Census ACS 5-Year</td><td>2022 (5-yr)</td><td>Dec 2025</td><td><span class="badge b-bls">✓ Current</span></td><td class="text-xs text-gray-400">Annual release of 5-yr estimates</td></tr>
+          <tr><td class="font-medium">Census LODES</td><td>2022</td><td>2024</td><td><span class="badge b-bls">✓ Current</span></td><td class="text-xs text-gray-400">ZIP / census tract employment</td></tr>
+          <tr><td class="font-medium">DELPROS Export</td><td>Pending</td><td>TBD</td><td><span class="badge b-gap">⚠ Access TBD</span></td><td class="text-xs text-gray-400">Formal export request to submit</td></tr>
+          <tr><td class="font-medium">DHF Job Postings (Manual)</td><td>December 2025</td><td>Monthly</td><td><span class="badge b-dhf">✓ Active</span></td><td class="text-xs text-gray-400">Matt McNeil · 10 institutions · 23 roles</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ══════════ METHODOLOGY ══════════ -->
+  <div id="sources" class="card" style="background:#F9FAFB;">
+    <div class="cb">
+      <h3 class="text-sm font-semibold text-gray-700 mb-3">Data Sources &amp; Methodology</h3>
+      <div class="grid grid-cols-3 gap-4 text-xs text-gray-600">
+        <div>
+          <div class="font-semibold text-gray-700 mb-1.5">Employment Data</div>
+          <ul class="space-y-1">
+            <li>· BLS OEWS — Annual, May release (api.bls.gov)</li>
+            <li>· BLS QCEW — Quarterly county employment</li>
+            <li>· Census LODES/LEHD — ZIP workplace data</li>
+            <li>· DELPROS — Licensed provider counts (pending)</li>
+          </ul>
+        </div>
+        <div>
+          <div class="font-semibold text-gray-700 mb-1.5">Salary &amp; Geography</div>
+          <ul class="space-y-1">
+            <li>· BLS OEWS A_MEDIAN — Median annual wages</li>
+            <li>· Census CBP payroll — County wage adjustment</li>
+            <li>· HUD ZIP-Census crosswalk — Geographic mapping</li>
+            <li>· DE Population Consortium — State projections</li>
+          </ul>
+        </div>
+        <div>
+          <div class="font-semibold text-gray-700 mb-1.5">Job Postings</div>
+          <ul class="space-y-1">
+            <li>· DHF manual collection — Monthly, from Dec 2025</li>
+            <li>· 10 DE healthcare institutions tracked</li>
+            <li>· 23 occupation categories</li>
+            <li>· No historical backfill (Lightcast replaced)</li>
+          </ul>
+        </div>
+      </div>
+      <div class="mt-3 pt-3 border-t border-gray-200 text-xs text-gray-500 flex items-center gap-4">
+        <span>⚠️ Small sample warning shown when n &lt; 10</span>
+        <span>·</span>
+        <a href="#" class="underline" style="color:#1B2B4B;">View full methodology document ↗</a>
+        <span>·</span>
+        <span>Built by Tapp Network · dehealthforce.org</span>
+      </div>
+    </div>
+  </div>
+
+</main>
+
+<!-- ══════════════════════════════════════════════
+     JAVASCRIPT
+══════════════════════════════════════════════ -->
+<script>
+
+// ── DATA ─────────────────────────────────────────
+
+const POP = { ncc:573017, kent:181851, sussex:237378 };
+
+const OCC = {
+  all: {
+    label:'All Healthcare Occupations', soc:'29-0000',
+    bls:{ ncc:28450, kent:7200, sussex:8900 },
+    del:{ ncc:31200, kent:8400, sussex:10200 },
+    sal:{ ncc:58200, kent:47100, sussex:44300 },
+    hist:[48200,44800,47100,50300,52400,53800],
+    fore:[55200,56700,58400,60200,62100,64200,66400,68700]
+  },
+  rn: {
+    label:'Registered Nurses', soc:'29-1141',
+    bls:{ ncc:1842, kent:402, sussex:498 },
+    del:{ ncc:2100, kent:455, sussex:571 },
+    sal:{ ncc:73400, kent:63800, sussex:61200 },
+    hist:[1720,1560,1650,1780,1820,1842],
+    fore:[1880,1928,1978,2030,2084,2140,2198,2258]
+  },
+  pediatrician: {
+    label:'General Pediatricians', soc:'29-1221',
+    bls:{ ncc:262, kent:3, sussex:6 },
+    del:{ ncc:310, kent:12, sussex:18 },
+    sal:{ ncc:195000, kent:168000, sussex:162000 },
+    hist:[240,225,232,248,256,262],
+    fore:[268,274,280,286,293,300,307,314]
+  },
+  'family-med': {
+    label:'Family Medicine Physicians', soc:'29-1212',
+    bls:{ ncc:420, kent:95, sussex:110 },
+    del:{ ncc:510, kent:118, sussex:140 },
+    sal:{ ncc:225000, kent:198000, sussex:192000 },
+    hist:[395,368,382,405,415,420],
+    fore:[428,437,446,455,465,475,485,496]
+  },
+  np: {
+    label:'Nurse Practitioners', soc:'29-1171',
+    bls:{ ncc:890, kent:210, sussex:245 },
+    del:{ ncc:1050, kent:248, sussex:290 },
+    sal:{ ncc:118000, kent:103000, sussex:99000 },
+    hist:[720,695,750,820,860,890],
+    fore:[932,978,1028,1082,1138,1198,1262,1328]
+  },
+  pa: {
+    label:'Physician Assistants', soc:'29-1071',
+    bls:{ ncc:620, kent:140, sussex:168 },
+    del:{ ncc:740, kent:165, sussex:198 },
+    sal:{ ncc:128000, kent:112000, sussex:108000 },
+    hist:[550,520,548,582,605,620],
+    fore:[645,672,700,729,759,791,824,858]
+  },
+  dentist: {
+    label:'Dentists, General', soc:'29-1021',
+    bls:{ ncc:380, kent:82, sussex:95 },
+    del:{ ncc:420, kent:95, sussex:112 },
+    sal:{ ncc:165000, kent:145000, sussex:138000 },
+    hist:[365,340,355,368,375,380],
+    fore:[385,391,397,403,409,416,423,430]
+  },
+  behavioral: {
+    label:'Mental Health Counselors', soc:'21-1014',
+    bls:{ ncc:520, kent:118, sussex:140 },
+    del:{ ncc:600, kent:140, sussex:168 },
+    sal:{ ncc:58000, kent:50000, sussex:47000 },
+    hist:[440,420,455,488,505,520],
+    fore:[548,578,610,644,680,718,758,800]
+  },
+  chw: {
+    label:'Community Health Workers', soc:'21-1094',
+    bls:{ ncc:180, kent:38, sussex:45 },
+    del:{ ncc:210, kent:44, sussex:52 },
+    sal:{ ncc:45000, kent:39000, sussex:37000 },
+    hist:[120,115,132,155,168,180],
+    fore:[196,214,233,254,277,302,329,359]
+  }
+};
+
+const POSTINGS = [
+  { label:'Physicians',           n:49 },
+  { label:'Registered Nurses',    n:47 },
+  { label:'Medical Assistants',   n:21 },
+  { label:'Nurse Practitioners',  n:17 },
+  { label:'Radiology Tech',       n:15 },
+  { label:'Social Workers',       n:8  },
+  { label:'Behavioral Health',    n:5  },
+  { label:'Respiratory Therapy',  n:6  },
+  { label:'AT / PT',              n:4  },
+  { label:'CRNA',                 n:3  },
+  { label:'Audiology',            n:3  },
+  { label:'Physician Assistants', n:2  },
+  { label:'CHW',                  n:2  },
+];
+
+// ── STATE ────────────────────────────────────────
+
+let selOcc     = 'all';
+let selCounty  = 'all';
+let isGated    = false;
+let chartTrend  = null;
+let chartSal    = null;
+let chartPost   = null;
+
+// ── HELPERS ──────────────────────────────────────
+
+const fmt = n => (n == null) ? '—' : n.toLocaleString();
+
+function fmtSal(n) {
+  if (!n) return '—';
+  return n >= 100000 ? '$' + (n/1000).toFixed(0) + 'k' : '$' + n.toLocaleString();
+}
+
+function ratio(blsVal, countyKey) {
+  return (blsVal / POP[countyKey] * 10000).toFixed(1);
+}
+
+function lerpColor(t) {
+  // white (255,255,255) → navy (27,43,75)
+  const r = Math.round(255 - t*(255-27));
+  const g = Math.round(255 - t*(255-43));
+  const b = Math.round(255 - t*(255-75));
+  return `rgb(${r},${g},${b})`;
+}
+
+function countyColor(val, maxVal) {
+  if (!val || val === 0) return '#DC2626';
+  return lerpColor(Math.min(val / maxVal, 1));
+}
+
+// ── MAP ──────────────────────────────────────────
+
+function updateMap() {
+  const d = OCC[selOcc];
+  const max = Math.max(d.bls.ncc, d.bls.kent, d.bls.sussex);
+  const counties = { ncc:'p-ncc', kent:'p-kent', sussex:'p-sussex' };
+
+  Object.entries(counties).forEach(([key, id]) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.setAttribute('fill', countyColor(d.bls[key], max));
+    el.style.opacity = (selCounty === 'all' || selCounty === key) ? '1' : '0.28';
+  });
+
+  // Label text color
+  const pairs = [
+    ['ncc',    'lbl-ncc-1',  'lbl-ncc-2'],
+    ['kent',   'lbl-kent-1', 'lbl-kent-2'],
+    ['sussex', 'lbl-sus-1',  'lbl-sus-2'],
+  ];
+  pairs.forEach(([key, id1, id2]) => {
+    const t = max > 0 ? d.bls[key] / max : 0;
+    const dark = t > 0.42;
+    const c1 = dark ? 'white' : '#1B2B4B';
+    const c2 = dark ? 'rgba(255,255,255,0.72)' : '#6B7280';
+    document.getElementById(id1).setAttribute('fill', c1);
+    document.getElementById(id2).setAttribute('fill', c2);
+  });
+}
+
+// ── TOOLTIP ──────────────────────────────────────
+
+function showTip(e, county) {
+  const d = OCC[selOcc];
+  const names = { ncc:'New Castle County', kent:'Kent County', sussex:'Sussex County' };
+  const pops  = { ncc:'573k',              kent:'182k',        sussex:'237k' };
+  const r = ratio(d.bls[county], county);
+
+  const tip = document.getElementById('tip');
+  tip.innerHTML = `
+    <div style="font-weight:700;margin-bottom:5px;">${names[county]}</div>
+    <div>BLS employed: <strong>${fmt(d.bls[county])}</strong></div>
+    <div>DELPROS licensed: <strong>${fmt(d.del[county])}</strong></div>
+    <div>Per 10k pop: <strong>${r}</strong></div>
+    <div style="margin-top:4px;opacity:.65;font-size:.63rem;">Population: ${pops[county]}</div>
+  `;
+  tip.style.display = 'block';
+  tip.style.left = (e.clientX + 14) + 'px';
+  tip.style.top  = (e.clientY - 8)  + 'px';
+}
+
+function hideTip() {
+  document.getElementById('tip').style.display = 'none';
+}
+
+// ── STATS PANEL ──────────────────────────────────
+
+function updateStats() {
+  const d = OCC[selOcc];
+  document.getElementById('stat-title').textContent = d.label;
+  document.getElementById('stat-soc').textContent   = `SOC ${d.soc}`;
+
+  // BLS
+  document.getElementById('bls-ncc').textContent  = fmt(d.bls.ncc);
+  document.getElementById('bls-kent').textContent = fmt(d.bls.kent);
+  document.getElementById('bls-sus').textContent  = fmt(d.bls.sussex);
+
+  // DELPROS
+  document.getElementById('del-ncc').textContent  = fmt(d.del?.ncc);
+  document.getElementById('del-kent').textContent = fmt(d.del?.kent);
+  document.getElementById('del-sus').textContent  = fmt(d.del?.sussex);
+
+  // Ratios
+  const rN = ratio(d.bls.ncc, 'ncc');
+  const rK = ratio(d.bls.kent, 'kent');
+  const rS = ratio(d.bls.sussex, 'sussex');
+  document.getElementById('r-ncc').textContent  = rN;
+  document.getElementById('r-kent').textContent = rK;
+  document.getElementById('r-sus').textContent  = rS;
+
+  // Color ratios: red if < 30% of NCC, amber if < 60%
+  const nVal = parseFloat(rN);
+  [['r-kent', parseFloat(rK)], ['r-sus', parseFloat(rS)]].forEach(([id, v]) => {
+    const el = document.getElementById(id);
+    el.style.color = v < nVal * 0.3 ? '#DC2626' : v < nVal * 0.65 ? '#D97706' : '#1B2B4B';
+  });
+
+  // Salary
+  document.getElementById('s-ncc').textContent  = fmtSal(d.sal.ncc);
+  document.getElementById('s-kent').textContent = fmtSal(d.sal.kent);
+  document.getElementById('s-sus').textContent  = fmtSal(d.sal.sussex);
+
+  // Disparity alert
+  const alertEl = document.getElementById('gap-alert');
+  const textEl  = document.getElementById('gap-text');
+  if (d.bls.kent <= 15 || d.bls.sussex <= 15) {
+    alertEl.classList.remove('hidden');
+    textEl.textContent = `${d.label}: New Castle County has ${rN} providers per 10,000 population. Kent has ${rK} and Sussex has ${rS}. This data directly supports the Rural Health Initiative grant case for Kent and Sussex access funding.`;
+  } else {
+    alertEl.classList.add('hidden');
+  }
+}
+
+// ── OCCUPATION TABLE ─────────────────────────────
+
+function updateTable() {
+  const tbody = document.getElementById('occ-tbody');
+  tbody.innerHTML = '';
+
+  Object.entries(OCC).forEach(([key, d]) => {
+    const hilite = (selOcc === key);
+    const rN = ratio(d.bls.ncc, 'ncc');
+    const rK = ratio(d.bls.kent, 'kent');
+    const rS = ratio(d.bls.sussex, 'sussex');
+    const totalDel = d.del ? fmt(d.del.ncc + d.del.kent + d.del.sussex) : '—';
+
+    const tr = document.createElement('tr');
+    if (hilite) tr.classList.add('hilite');
+    tr.style.opacity = (selOcc === 'all' || hilite) ? '1' : '0.55';
+
+    const rKlow = parseFloat(rK) < parseFloat(rN) * 0.35;
+    const rSlow = parseFloat(rS) < parseFloat(rN) * 0.35;
+
+    tr.innerHTML = `
+      <td>
+        <div class="font-semibold text-gray-800">${d.label}</div>
+        <div class="text-xs text-gray-400">SOC ${d.soc}</div>
+      </td>
+      <td class="text-right">${fmt(d.bls.ncc)}</td>
+      <td class="text-right">${fmt(d.bls.kent)}</td>
+      <td class="text-right">${fmt(d.bls.sussex)}</td>
+      <td class="text-right text-green-700">${totalDel}</td>
+      <td class="text-right font-medium" style="color:#1B2B4B;">${rN}</td>
+      <td class="text-right font-medium" style="color:${rKlow?'#DC2626':'#374151'};">${rK}</td>
+      <td class="text-right font-medium" style="color:${rSlow?'#DC2626':'#374151'};">${rS}</td>
+      <td class="text-right">${fmtSal(d.sal.ncc)}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+// ── CHARTS ───────────────────────────────────────
+
+const HIST_YRS = ['2019','2020','2021','2022','2023','2024'];
+const FORE_YRS = ['2025','2026','2027','2028','2029','2030','2031','2032'];
+
+function buildTrend() {
+  if (chartTrend) chartTrend.destroy();
+  const d = OCC[selOcc];
+  const ctx = document.getElementById('chart-trend').getContext('2d');
+  chartTrend = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: [...HIST_YRS, ...FORE_YRS],
+      datasets: [
+        {
+          label: 'Historical (BLS)',
+          data: [...d.hist, ...Array(8).fill(null)],
+          borderColor: '#1B2B4B',
+          backgroundColor: 'rgba(27,43,75,0.07)',
+          fill: true,
+          tension: 0.35,
+          pointRadius: 3,
+          borderWidth: 2.5,
+        },
+        {
+          label: 'Projected',
+          data: [...Array(5).fill(null), d.hist[5], ...d.fore],
+          borderColor: '#4A7BA8',
+          borderDash: [7,4],
+          fill: false,
+          tension: 0.35,
+          pointRadius: 2,
+          borderWidth: 2,
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      plugins: {
+        legend: { position:'bottom', labels:{ font:{size:10}, boxWidth:20, padding:12 } },
+        tooltip: {
+          callbacks: {
+            label: c => `${c.dataset.label}: ${c.parsed.y != null ? c.parsed.y.toLocaleString() : '—'} jobs`
+          }
+        }
+      },
+      scales: {
+        y: {
+          beginAtZero: false,
+          ticks: { font:{size:10}, callback: v => v.toLocaleString() },
+          grid: { color:'#F3F4F6' }
+        },
+        x: { ticks:{font:{size:10}}, grid:{display:false} }
+      }
+    }
+  });
+}
+
+function buildSalary() {
+  if (chartSal) chartSal.destroy();
+  const d = OCC[selOcc];
+  const ctx = document.getElementById('chart-salary').getContext('2d');
+  chartSal = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: ['New Castle County','Kent County','Sussex County'],
+      datasets: [{
+        label: 'Median Annual Salary',
+        data: [d.sal.ncc, d.sal.kent, d.sal.sussex],
+        backgroundColor: ['#1B2B4B','#4A7BA8','#7BAFC6'],
+        borderRadius: 5,
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: {
+        legend: { display:false },
+        tooltip: {
+          callbacks: { label: c => `Median: $${c.parsed.y.toLocaleString()}` }
+        }
+      },
+      scales: {
+        y: {
+          beginAtZero: false,
+          ticks: {
+            font:{size:10},
+            callback: v => '$' + (v >= 1000 ? (v/1000).toFixed(0)+'k' : v)
+          },
+          grid:{color:'#F3F4F6'}
+        },
+        x: { ticks:{font:{size:10}}, grid:{display:false} }
+      }
+    }
+  });
+}
+
+function buildPostings() {
+  if (chartPost) chartPost.destroy();
+  const sorted = [...POSTINGS].sort((a,b) => b.n - a.n);
+  const ctx = document.getElementById('chart-post').getContext('2d');
+  chartPost = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: sorted.map(d => d.label),
+      datasets: [{
+        label: 'Open positions (Dec 2025)',
+        data: sorted.map(d => d.n),
+        backgroundColor: '#2D4A7A',
+        borderRadius: 3,
+      }]
+    },
+    options: {
+      indexAxis: 'y',
+      responsive: true,
+      plugins: {
+        legend: {display:false},
+        tooltip: {
+          callbacks: { label: c => `${c.parsed.x} open positions (Dec 2025)` }
+        }
+      },
+      scales: {
+        x: { ticks:{font:{size:9}}, grid:{color:'#F3F4F6'} },
+        y: { ticks:{font:{size:9}}, grid:{display:false} }
+      }
+    }
+  });
+}
+
+// ── EVENT HANDLERS ────────────────────────────────
+
+function onOccChange() {
+  selOcc = document.getElementById('occ-sel').value;
+  render();
+}
+
+function onCounty(county, btnEl) {
+  selCounty = county;
+  // Sync pills
+  document.querySelectorAll('.cpill').forEach(b => b.classList.remove('on'));
+  if (btnEl) {
+    btnEl.classList.add('on');
+  } else {
+    // Called from SVG click
+    document.querySelectorAll('.cpill').forEach(b => {
+      if (b.dataset.c === county) b.classList.add('on');
+    });
+  }
+  updateMap();
+}
+
+function setView(view) {
+  isGated = (view === 'gated');
+  document.getElementById('tab-pub').classList.toggle('on', !isGated);
+  document.getElementById('tab-gate').classList.toggle('on', isGated);
+
+  document.querySelectorAll('.gated').forEach(el => el.classList.toggle('show', isGated));
+
+  const loginBtn = document.getElementById('login-btn');
+  if (isGated) {
+    loginBtn.textContent = '🔓 Logged in: tim.gibbs@dehealthforce.org';
+    loginBtn.style.background = 'rgba(22,163,74,0.35)';
+    document.getElementById('geo-tract').disabled = false;
+    document.getElementById('geo-tract-label').classList.remove('text-gray-400');
+  } else {
+    loginBtn.textContent = '🔒 Restricted Login';
+    loginBtn.style.background = 'rgba(255,255,255,0.12)';
+    document.getElementById('geo-tract').disabled = true;
+    document.getElementById('geo-zip').checked = true;
+    document.getElementById('geo-tract-label').classList.add('text-gray-400');
+  }
+}
+
+function toggleGated() {
+  setView(isGated ? 'public' : 'gated');
+}
+
+// ── RENDER ────────────────────────────────────────
+
+function render() {
+  updateMap();
+  updateStats();
+  updateTable();
+  buildTrend();
+  buildSalary();
+}
+
+// ── INIT ─────────────────────────────────────────
+
+render();
+buildPostings();
+
+</script>
+</body>
+</html>
